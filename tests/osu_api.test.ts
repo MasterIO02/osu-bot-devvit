@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest"
-import { getBeatmap, lookupUser } from "../src/core/requests/osu_api"
+import { getBeatmap, getBeatmapScores, lookupUser } from "../src/core/requests/osu_api"
 
 vi.mock("../src/core/requests/osu_oauth", () => ({
     getAccessToken: vi.fn().mockResolvedValue("test-token")
@@ -130,6 +130,54 @@ describe("lookupUser", () => {
         if (!result.error) {
             expect(result.data.statistics?.global_rank).toBeNull()
             expect(result.data.statistics?.country_rank).toBeNull()
+        }
+    })
+})
+
+describe("getBeatmapScores", () => {
+    /** a lazer (solo_score) score as returned at API version 20220705: lazer-keyed statistics, total_score/legacy_total_score fields */
+    const lazerScore = {
+        id: 7695685202,
+        user_id: 7627844,
+        accuracy: 0.967326,
+        mods: [{ acronym: "HR" }],
+        max_combo: 583,
+        pp: 501.732,
+        ended_at: "2026-10-14T20:00:06Z",
+        statistics: {
+            ok: 53,
+            meh: 3,
+            miss: 20,
+            great: 1580,
+            ignore_hit: 278,
+            ignore_miss: 20,
+            large_bonus: 6,
+            small_bonus: 29,
+            large_tick_hit: 51,
+            slider_tail_hit: 277
+        },
+        total_score: 690631,
+        total_score_without_mods: 633606,
+        classic_total_score: 61754762,
+        legacy_total_score: 0,
+        legacy_score_id: null,
+        type: "solo_score",
+        user: { username: "Mahmood" }
+    }
+
+    it("parses lazer scores with lazer-keyed statistics (x-api-version 20220705)", async () => {
+        vi.mocked(fetch).mockResolvedValueOnce({
+            ok: true,
+            json: async () => ({ scores: [lazerScore] })
+        } as Response)
+        const result = await getBeatmapScores(123456, "osu")
+        expect(result.error).toBe(false)
+        if (!result.error) {
+            expect(result.data.scores).toHaveLength(1)
+            const score = result.data.scores[0]!
+            expect(score.statistics?.miss).toBe(20)
+            expect(score.is_stable).toBe(false)
+            expect(score.statistics).toEqual(lazerScore.statistics)
         }
     })
 })

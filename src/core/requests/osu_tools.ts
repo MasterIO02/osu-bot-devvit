@@ -29,6 +29,8 @@ export const PerformanceRequestSchema = z.object({
     percentCombo: z.number().min(0).max(100).optional().default(100),
     largeTickMisses: z.number().int().min(0).optional().default(0),
     sliderTailMisses: z.number().int().min(0).optional().default(0),
+    largeTickHits: z.number().int().min(0).optional(),
+    sliderTailHits: z.number().int().min(0).optional(),
     tinyDroplets: z.number().int().min(0).optional(),
     droplets: z.number().int().min(0).optional(),
     legacyTotalScore: z.number().int().optional()
@@ -80,12 +82,59 @@ function gamemodeToRulesetId(mode: Gamemode): number {
 
 /** extra score data for a performance calculation */
 export interface PerformanceOptions {
-    /** number of misses, defaults to 0 */
-    misses?: number | undefined
     /** max combo achieved by the play */
     combo?: number | undefined
     /** score v1 total if score is stable, paired with CL mod */
     legacyTotalScore?: number | undefined
+    /** raw score statistics from the osu! API */
+    statistics?: Record<string, number | null> | undefined
+}
+
+/* request fields extracted from a score's statistics, undefined values are treated as absent by the request schema */
+type StatisticFields = { [K in keyof PerformanceRequest]?: PerformanceRequest[K] | undefined }
+
+/* map a score's raw osu! API statistics to the per-ruleset fields expected by the performance endpoint, misses included. */
+function statisticsToRequestFields(mode: Gamemode, statistics: Record<string, number | null> | undefined): StatisticFields {
+    if (!statistics) return {}
+    // null values are treated as absent, the api sent these in version 0 (when we don't pin a version) so wouldn't be surprised if they still have some nulls in statistics
+    const get = (key: string): number | undefined => {
+        const value = statistics[key]
+        return value !== undefined && value !== null ? Math.round(value) : undefined
+    }
+
+    switch (mode) {
+        // 100s, 50s, misses, slider ticks/repeats and slider tails
+        case "osu":
+            return {
+                misses: get("miss"),
+                mehs: get("meh"),
+                goods: get("ok"),
+                largeTickHits: get("large_tick_hit"),
+                sliderTailHits: get("slider_tail_hit")
+            }
+        // goods are the taiko 100s
+        case "taiko":
+            return {
+                misses: get("miss"),
+                goods: get("ok")
+            }
+        // droplets and tiny droplets caught, plus missed droplets folded into misses (the performance calculation counts fruits and droplets missed as misses, but the osu api reports them separately)
+        case "fruits":
+            return {
+                misses: (get("miss") ?? 0) + (get("large_tick_miss") ?? 0),
+                droplets: get("large_tick_hit"),
+                tinyDroplets: get("small_tick_hit")
+            }
+        // 300s, 200s, 100s and 50s
+        case "mania":
+            return {
+                misses: get("miss"),
+                greats: get("great"),
+                goods: get("good"),
+                oks: get("ok"),
+                mehs: get("meh")
+            }
+    }
 }
 
 /**
@@ -94,7 +143,7 @@ export interface PerformanceOptions {
  * @param mods mod objects to apply (e.g. [{ acronym: "HD" }, { acronym: "DT", settings: { speed_change: 1.5 } }])
  * @param mode game mode for the ruleset
  * @param accuracy accuracy percentage (0-100), defaults to 100
- * @param options extra score data (misses, legacy total score for stable scores)
+ * @param options extra score data (combo, raw statistics, legacy total score for stable scores)
  * @returns the performance response, or an error
  */
 export async function getPerformance(beatmapId: number, mods: Mod[], mode: Gamemode, accuracy?: number, options?: PerformanceOptions): Promise<{ error: false; data: PerformanceResponse } | { error: true }> {
@@ -120,9 +169,9 @@ export async function getPerformance(beatmapId: number, mods: Mod[], mode: Gamem
             rulesetId: gamemodeToRulesetId(mode),
             mods: apiMods,
             accuracy: accuracy ?? 100,
-            misses: options?.misses ?? 0,
             combo: options?.combo,
-            legacyTotalScore: options?.legacyTotalScore
+            legacyTotalScore: options?.legacyTotalScore,
+            ...statisticsToRequestFields(mode, options?.statistics)
         })
 
         const response = await fetch(url, {

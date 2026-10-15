@@ -86,8 +86,8 @@ export async function processScorepost(post: PostV2) {
     const postedPlay = matchedScore !== null && sameMods(matchedScore.mods, mods) ? matchedScore : null
 
     // when the play was done on stable, we want to add +CL to the NoMod row (yeah it's a bit weird to have nomod mods but if we want accurate calc for potential PP on the same client we need to do that)
-    // and also add the CL mod for the row with the score mods
-    const playRowMods: Mod[] = postedPlay !== null && postedPlay.is_stable ? [...mods, { acronym: "CL" }] : mods
+    // and also add the CL mod for the row with the score mods (titles can already contain CL, so dedupe it first)
+    const playRowMods: Mod[] = postedPlay !== null && postedPlay.is_stable ? [...mods.filter(m => m.acronym !== "CL"), { acronym: "CL" }] : mods
     const nomodRowMods: Mod[] = postedPlay !== null && postedPlay.is_stable ? [{ acronym: "CL" }] : []
 
     // compute PP at multiple accuracies (95, 98, 99, 100 + the scorepost's acc if present),
@@ -101,10 +101,10 @@ export async function processScorepost(post: PostV2) {
         if (acc !== null) accuracySet.add(acc)
         ppAccuracies = [...accuracySet].sort((a, b) => a - b)
 
-        // determine if the accuracy we pass is supposed to be the one of the actual score. if yes, that means we should pass the combo + misses + legacy score (for stable) so we get the accurate pp
+        // determine if the accuracy we pass is supposed to be the one of the actual score. if yes, that means we should pass the combo + score statistics so we get the accurate pp
         const playOpts = (isPlayRow: boolean, a: number) => {
             if (postedPlay === null || !isPlayRow || a !== acc) return undefined
-            return postedPlay.is_stable ? { combo: postedPlay.max_combo, misses: postedPlay.miss_count ?? undefined, legacyTotalScore: postedPlay.total_score ?? undefined } : { combo: postedPlay.max_combo, misses: postedPlay.miss_count ?? undefined }
+            return { combo: postedPlay.max_combo, statistics: postedPlay.statistics ?? undefined, legacyTotalScore: postedPlay.is_stable ? (postedPlay.total_score ?? undefined) : undefined }
         }
 
         // fetch NoMod PP at each accuracy (always needed for the PP row)

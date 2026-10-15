@@ -116,33 +116,33 @@ const EmbeddedBeatmapSchema = z.object({
 })
 
 /**
- * raw score schema that handles both beatmap leaderboard and user score formats.
- * leaderboard scores: mods are objects, is_perfect_combo/ended_at present.
- * user scores: mods are strings, is_perfect_combo/ended_at absent, beatmap embedded.
+ * raw score schema for the 20220705 score format.
+ * user score responses (best/recent, where the posted play is found) include beatmap in score, but beatmap leaderboard scores (fetched by beatmap id, so the beatmap is already known) don't.
  * @see https://osu.ppy.sh/docs/index.html#score
  */
 const RawScoreSchema = z.object({
     id: z.number(),
-    // generally not there. for some reason the osu api prefers to put the legacy id in the "id" field... so why even have this legacy_score_id
+    // only present on scores set in stable
     legacy_score_id: z.number().nullable().optional(),
     has_replay: z.boolean().optional(),
     user_id: z.number(),
     accuracy: z.number(),
-    mods: z.array(z.union([ModSchema, z.string()])),
+    // includes CL for stable scores!
+    mods: z.array(ModSchema),
     max_combo: z.number(),
-    is_perfect_combo: z.boolean().optional(),
     pp: z.number().nullish(),
     ended_at: z.string().optional(),
-    statistics: z.object({ count_miss: z.number().optional() }).optional(),
-    // the total score: the stable (score v1) total for stable scores, or the lazer total (1m max for nomod) for lazer scores
-    score: z.number().optional(),
+    // statistics are lazer-keyed ("great", "miss", "large_tick_hit", etc)
+    statistics: z.record(z.string(), z.number().nullable()).optional(),
+    // score v1 total on stable scores, 0 on lazer scores
+    legacy_total_score: z.number().nullable().optional(),
     type: z.string().optional(),
     beatmap: EmbeddedBeatmapSchema.optional(),
     beatmapset: BeatmapsetSchema.optional(),
     user: z.object({ username: z.string() }).optional()
 })
 
-/** normalize a raw score into a consistent shape (see comment on RawScoreSchema for the why, great and consistent api :wink:) */
+/** normalize a raw score into a consistent shape */
 function normalizeScore(raw: z.infer<typeof RawScoreSchema>): Score {
     return {
         id: raw.id,
@@ -151,15 +151,15 @@ function normalizeScore(raw: z.infer<typeof RawScoreSchema>): Score {
         user_id: raw.user_id,
         username: raw.user?.username,
         accuracy: raw.accuracy,
-        mods: raw.mods.map(m => (typeof m === "string" ? { acronym: m } : m)),
+        mods: raw.mods,
         max_combo: raw.max_combo,
-        is_perfect_combo: raw.is_perfect_combo ?? false,
         pp: raw.pp ?? undefined,
         ended_at: raw.ended_at ?? "",
-        miss_count: raw.statistics?.count_miss ?? null,
-        total_score: raw.score ?? null,
-        // "solo_score" score types are lazer, "score_best_osu" or "score_osu" are stable
-        is_stable: raw.type?.startsWith("score_") ?? false,
+        statistics: raw.statistics ?? null,
+        // score v1 total on stable scores (0 on lazer scores), used as the osu-tools legacyTotalScore
+        total_score: raw.legacy_total_score ?? null,
+        // stable plays are identified by their legacy score ID or "score_*" types (lazer uses "solo_score")
+        is_stable: raw.legacy_score_id != null || (raw.type?.startsWith("score_") ?? false),
         beatmap: raw.beatmap ?? undefined,
         beatmapset: raw.beatmapset ?? undefined
     }
@@ -195,7 +195,7 @@ export interface EmbeddedBeatmap {
 export interface Score {
     /** the score's ID in the solo (lazer) ID scheme */
     id: number
-    /** the score's ID in the old stable ID scheme, null on scores set in lazer. but probably never filled, see comment in RawScoreSchema */
+    /** the score's ID in the old stable ID scheme, null on scores set in lazer */
     legacy_score_id: number | null
     /** whether an online replay exists for this score */
     has_replay: boolean | undefined
@@ -204,11 +204,11 @@ export interface Score {
     accuracy: number
     mods: Mod[]
     max_combo: number
-    is_perfect_combo: boolean
     pp: number | undefined
     ended_at: string
-    /** number of misses, we need it for accurate stable (= CL mod for osu-tools) pp calculation */
-    miss_count: number | null
+    /** raw hit result counts, lazer keys ("great", "miss", "large_tick_hit", etc), directly passed to the osu-tools API for exact PP calculation */
+    statistics: Record<string, number | null> | null
+    /** score v1 total on stable scores (0 on lazer scores), used as the osu-tools legacyTotalScore */
     total_score: number | null
     is_stable: boolean
     beatmap: EmbeddedBeatmap | undefined
@@ -239,6 +239,8 @@ async function doRequest<T>(schema: z.ZodType<T>, path: string, params?: Record<
                 "Authorization": `Bearer ${await getAccessToken()}`,
                 "Content-Type": "application/json",
                 "Accept": "application/json",
+                // pins the api version to get the latest Score response format
+                "x-api-version": "20220705",
                 "User-Agent": USER_AGENT
             }
         }

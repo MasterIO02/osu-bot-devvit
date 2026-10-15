@@ -84,10 +84,9 @@ function makeScore(overrides: Partial<Score> = {}): Score {
         accuracy: 0.985,
         mods: [],
         max_combo: 500,
-        is_perfect_combo: false,
         pp: 400,
         ended_at: new Date().toISOString(),
-        miss_count: 0,
+        statistics: { miss: 0 },
         total_score: 1000000,
         is_stable: false,
         beatmap: undefined,
@@ -567,7 +566,7 @@ describe("E2E: Scorepost Processing", () => {
             setupHappyMocks()
             vi.mocked(beatmapSearch.searchBeatmap).mockResolvedValue({
                 beatmap: makeBeatmap(),
-                matchedScore: makeScore({ mods: [{ acronym: "HD" }, { acronym: "DT" }], is_stable: true, total_score: 11595243, miss_count: 3 }),
+                matchedScore: makeScore({ mods: [{ acronym: "HD" }, { acronym: "DT" }], is_stable: true, total_score: 11595243, statistics: { miss: 3 } }),
                 topPlay: null
             })
 
@@ -581,12 +580,12 @@ describe("E2E: Scorepost Processing", () => {
             expect(nomodCalls).toHaveLength(5)
             expect(moddedCalls).toHaveLength(5)
             for (const call of calls) expect(call[1].map(m => m.acronym)).toContain("CL")
-            // the play's combo and stable total score only go to its own cell: the play's row at the scorepost's accuracy
+            // the play's combo, statistics and stable total score only go to its own cell: the play's row at the scorepost's accuracy
             const scoreCells = calls.filter(c => c[4] !== undefined)
             expect(scoreCells).toHaveLength(1)
             expect(scoreCells[0]![1].map(m => m.acronym).sort()).toEqual(["CL", "DT", "HD"])
             expect(scoreCells[0]![3]).toBe(98.5)
-            expect(scoreCells[0]![4]).toEqual({ combo: 500, misses: 3, legacyTotalScore: 11595243 })
+            expect(scoreCells[0]![4]).toEqual({ combo: 500, statistics: { miss: 3 }, legacyTotalScore: 11595243 })
             // both row labels show the CL mod
             const text = extractText(JSON.parse((vi.mocked(reddit.submitComment).mock.calls[0]![0] as any).richtext.build()))
             expect(text).toContain("+HDDTCL")
@@ -610,7 +609,7 @@ describe("E2E: Scorepost Processing", () => {
             const scoreCells = calls.filter(c => c[4] !== undefined)
             expect(scoreCells).toHaveLength(1)
             expect(scoreCells[0]![3]).toBe(98.5)
-            expect(scoreCells[0]![4]).toEqual({ combo: 500, misses: 0, legacyTotalScore: 11595243 })
+            expect(scoreCells[0]![4]).toEqual({ combo: 500, statistics: { miss: 0 }, legacyTotalScore: 11595243 })
         })
 
         it("doesn't inject CL or legacy score for lazer plays (solo_score)", async () => {
@@ -631,7 +630,7 @@ describe("E2E: Scorepost Processing", () => {
             }
             const scoreCells = calls.filter(c => c[4] !== undefined)
             expect(scoreCells).toHaveLength(1)
-            expect(scoreCells[0]![4]).toEqual({ combo: 500, misses: 0 })
+            expect(scoreCells[0]![4]).toEqual({ combo: 500, statistics: { miss: 0 } })
         })
 
         it("passes the title's CL through, but no legacy score, for lazer plays (solo_score)", async () => {
@@ -653,10 +652,10 @@ describe("E2E: Scorepost Processing", () => {
             expect(moddedCalls).toHaveLength(5)
             expect(nomodCalls).toHaveLength(5)
             for (const call of moddedCalls) expect(call[1].map(m => m.acronym).sort()).toEqual(["CL", "DT", "HD"])
-            // the play's own cell carries its actual combo and misses, but no legacy score
+            // the play's own cell carries its actual combo and statistics, but no legacy score
             const scoreCells = calls.filter(c => c[4] !== undefined)
             expect(scoreCells).toHaveLength(1)
-            expect(scoreCells[0]![4]).toEqual({ combo: 500, misses: 0 })
+            expect(scoreCells[0]![4]).toEqual({ combo: 500, statistics: { miss: 0 } })
             // the modded row label keeps the title's CL, the nomod row stays NoMod
             const text = extractText(JSON.parse((vi.mocked(reddit.submitComment).mock.calls[0]![0] as any).richtext.build()))
             expect(text).toContain("+HDDTCL")
@@ -697,11 +696,11 @@ describe("E2E: Scorepost Processing", () => {
             // no mods in the title: the play's row IS the nomod row, computed with CL (5 calls)
             expect(calls).toHaveLength(5)
             for (const call of calls) expect(call[1]).toEqual([{ acronym: "CL" }])
-            // the play's combo, misses and stable total score only go to its own cell
+            // the play's combo, statistics and stable total score only go to its own cell
             const scoreCells = calls.filter(c => c[4] !== undefined)
             expect(scoreCells).toHaveLength(1)
             expect(scoreCells[0]![3]).toBe(98.5)
-            expect(scoreCells[0]![4]).toEqual({ combo: 500, misses: 0, legacyTotalScore: 11595243 })
+            expect(scoreCells[0]![4]).toEqual({ combo: 500, statistics: { miss: 0 }, legacyTotalScore: 11595243 })
             // the row label shows the CL mod instead of "NoMod"
             const text = extractText(JSON.parse((vi.mocked(reddit.submitComment).mock.calls[0]![0] as any).richtext.build()))
             expect(text).toContain("+CL")
