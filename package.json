@@ -17,18 +17,18 @@
         "node": ">=24.0.0"
     },
     "dependencies": {
-        "@devvit/start": "0.15.1",
-        "@devvit/web": "0.15.1",
+        "@devvit/start": "0.15.9",
+        "@devvit/web": "0.15.9",
         "@hono/node-server": "^2.0.3",
         "hono": "4.12.21",
         "zod": "^4.4.3"
     },
     "devDependencies": {
         "@types/node": "^22.19.19",
-        "devvit": "0.15.1",
+        "devvit": "0.15.9",
         "globals": "17.6.0",
         "prettier": "3.8.3",
-        "typescript": "5.8.3",
+        "typescript": "npm:@typescript/typescript6@6.0.2",
         "vite": "8.0.13",
         "vitest": "^5.0.0"
     }
