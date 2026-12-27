@@ -45,7 +45,6 @@ function makeSearchSet(overrides: Partial<BeatmapsetSearchItem> = {}): Beatmapse
 function makeScore(overrides: Partial<Score> = {}): Score {
     return {
         id: 456,
-        legacy_score_id: null,
         has_replay: true,
         user_id: 1,
         username: "TestPlayer",

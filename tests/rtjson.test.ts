@@ -53,7 +53,6 @@ function makeUser(overrides: Partial<User> = {}): User {
 function makeScore(overrides: Partial<Score> = {}): Score {
     return {
         id: 456,
-        legacy_score_id: null,
         has_replay: true,
         user_id: 50,
         username: "TestPlayer",

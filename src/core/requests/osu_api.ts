@@ -148,7 +148,6 @@ const RawScoreSchema = z.object({
 function normalizeScore(raw: z.infer<typeof RawScoreSchema>): Score {
     return {
         id: raw.id,
-        legacy_score_id: raw.legacy_score_id || null,
         has_replay: raw.has_replay,
         user_id: raw.user_id,
         username: raw.user?.username,
@@ -212,10 +211,8 @@ export interface EmbeddedBeatmap {
 
 /** normalized score with mods always as objects and all fields present */
 export interface Score {
-    /** the score's ID in the solo (lazer) ID scheme */
+    /** the score's universal solo ID (returned by osu! API v2 at x-api-version 20220705 for both stable and lazer scores) */
     id: number
-    /** the score's ID in the old stable ID scheme, null on scores set in lazer */
-    legacy_score_id: number | null
     /** whether an online replay exists for this score */
     has_replay: boolean | undefined
     user_id: number

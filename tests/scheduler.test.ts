@@ -23,7 +23,7 @@ vi.mock("@devvit/web/server", async importOriginal => {
 
 /** the request body of a poll-ordr-render job, as the Devvit scheduler delivers it */
 function makeTaskBody(overrides: Partial<SchedulerOrdrPollInput> = {}): TaskRequest<SchedulerOrdrPollInput> {
-    return { name: RENDER_JOB_NAME, data: { renderID: 95, postId: "t3_post1", scoreId: 456, scoreType: "solo", submittedAt: Date.now(), ...overrides } }
+    return { name: RENDER_JOB_NAME, data: { renderID: 95, postId: "t3_post1", scoreId: 456, submittedAt: Date.now(), ...overrides } }
 }
 
 /** POST a job to the scheduler route, like the Devvit scheduler does */

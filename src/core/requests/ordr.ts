@@ -10,25 +10,6 @@ export const SKIN_NOMOD = "21042"
 export const SKIN_EZ = "21043"
 export const SKIN_DT = "21045"
 
-/** the o!rdr score ID type: "legacy" for scores set on stable, "solo" for lazer scores */
-export type ScoreIdType = "legacy" | "solo"
-
-/**
- * @description the score ID type to send to o!rdr, matching the client the score was set on
- */
-export function scoreIdType(score: Score): ScoreIdType {
-    return score.is_stable ? "legacy" : "solo"
-}
-
-/**
- * @description the score ID in the scheme o!rdr needs: the legacy scheme for stable plays, the solo scheme for lazer plays.
- * stable plays without a legacy ID fall back to the score's own ID (the osu! API puts the legacy ID in the id field anyway)
- */
-export function replayScoreId(score: Score): number {
-    // probably useless. but at least we use legacy_score_id when it's there
-    return score.is_stable ? score.legacy_score_id || score.id : score.id
-}
-
 /**
  * response of the render creation endpoint on success: the created render's ID, with errorCode 0.
  * refusals always come as a non-2xx HTTP status carrying errorCode/message, handled before the body is parsed
@@ -52,8 +33,6 @@ export async function submitRender(score: Score): Promise<{ error: false; data: 
         return { error: true }
     }
 
-    const scoreId = replayScoreId(score)
-
     // select the skin from the play's mods
     let skin = SKIN_NOMOD
     if (score.mods.some(m => m.acronym === "EZ")) {
@@ -63,9 +42,9 @@ export async function submitRender(score: Score): Promise<{ error: false; data: 
     }
 
     // every value must be a string, even the booleans (o!rdr's API requirement)
+    // score.id is always the universal solo ID (from x-api-version 20220705) and o!rdr defaults replayScoreIdType to "solo"
     const formData = new FormData()
-    formData.append("replayScoreId", String(scoreId))
-    formData.append("replayScoreIdType", scoreIdType(score))
+    formData.append("replayScoreId", String(score.id))
     formData.append("verificationKey", apiKey)
     formData.append("customSkin", "true")
     formData.append("skin", skin)
@@ -80,7 +59,7 @@ export async function submitRender(score: Score): Promise<{ error: false; data: 
     formData.append("useSkinColors", "true")
 
     const url = `${BASE_URL}/ordr/renders`
-    console.log(`Submitting replay of score ${scoreId} to o!rdr`)
+    console.log(`Submitting replay of score ${score.id} to o!rdr`)
 
     try {
         const response = await fetch(url, {
@@ -104,7 +83,7 @@ export async function submitRender(score: Score): Promise<{ error: false; data: 
 
         const data = PostRenderResponseSchema.parse(await response.json())
 
-        console.log(`Replay of score ${scoreId} submitted to o!rdr (renderID ${data.renderID})`)
+        console.log(`Replay of score ${score.id} submitted to o!rdr (renderID ${data.renderID})`)
         return { error: false, data: { renderID: data.renderID } }
     } catch (err) {
         console.error("Couldn't submit the render to o!rdr:", err)

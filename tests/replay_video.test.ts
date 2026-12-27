@@ -44,11 +44,10 @@ vi.mock("@devvit/web/server", async importOriginal => {
     }
 })
 
-/** a minimal normalized score, lazer (solo) by default */
+/** a minimal normalized score */
 function makeScore(overrides: Partial<Score> = {}): Score {
     return {
         id: 456,
-        legacy_score_id: null,
         has_replay: true,
         user_id: 1,
         username: "TestPlayer",
@@ -78,12 +77,12 @@ function storeDocument(postId = "t3_post1") {
 
 /** the payload of a poll job for a render of score 456 on t3_post1 */
 function makePayload(overrides: Partial<SchedulerOrdrPollInput> = {}): SchedulerOrdrPollInput {
-    return { renderID: 95, postId: "t3_post1", scoreId: 456, scoreType: "solo", submittedAt: Date.now(), ...overrides }
+    return { renderID: 95, postId: "t3_post1", scoreId: 456, submittedAt: Date.now(), ...overrides }
 }
 
 /** store the guard of an in-progress render of score 456, holding the given waiting posts */
 function storeGuard(postIds: string[]) {
-    state.strings.set(renderGuardKey("solo", 456), JSON.stringify(postIds))
+    state.strings.set(renderGuardKey(456), JSON.stringify(postIds))
 }
 
 /** a response from the o!rdr renders list */
@@ -198,13 +197,13 @@ describe("submitScoreRender", () => {
 
         expect(fetch).toHaveBeenCalledTimes(1)
         // the guard's value is the list of posts waiting on the render, this one first, stored with a TTL
-        expect(JSON.parse(state.strings.get(renderGuardKey("solo", 456))!)).toEqual(["t3_post1"])
-        expectSetWithTtl(renderGuardKey("solo", 456), RENDER_GUARD_TTL_SECONDS)
+        expect(JSON.parse(state.strings.get(renderGuardKey(456))!)).toEqual(["t3_post1"])
+        expectSetWithTtl(renderGuardKey(456), RENDER_GUARD_TTL_SECONDS)
         // the poll is scheduled with everything the render flow needs
         expect(runJobMock).toHaveBeenCalledTimes(1)
         const job = vi.mocked(scheduler.runJob).mock.calls[0]![0] as { name: string; data: SchedulerOrdrPollInput; runAt: Date }
         expect(job.name).toBe(RENDER_JOB_NAME)
-        expect(job.data).toEqual({ renderID: 95, postId: "t3_post1", scoreId: 456, scoreType: "solo", submittedAt: expect.any(Number) })
+        expect(job.data).toEqual({ renderID: 95, postId: "t3_post1", scoreId: 456, submittedAt: expect.any(Number) })
         expect(job.data.submittedAt).toBeGreaterThan(Date.now() - 5000)
         expect(job.runAt.getTime()).toBeGreaterThan(Date.now())
         expect(job.runAt.getTime()).toBeLessThanOrEqual(Date.now() + GET_RENDERS_POLL_INTERVAL_MS + 100)
@@ -212,7 +211,7 @@ describe("submitScoreRender", () => {
 
     it("adds the cached video link to the comment without a new render", async () => {
         storeDocument()
-        state.strings.set(renderVideoKey("solo", 456), VIDEO_URL)
+        state.strings.set(renderVideoKey(456), VIDEO_URL)
 
         await submitScoreRender("t3_post1", makeScore(), "osu")
 
@@ -221,7 +220,7 @@ describe("submitScoreRender", () => {
         expect(editMock).toHaveBeenCalledTimes(1)
         expect(isVideoHeading(editedDocument()[0])).toBe(true)
         // no guard was taken
-        expect(state.strings.has(renderGuardKey("solo", 456))).toBe(false)
+        expect(state.strings.has(renderGuardKey(456))).toBe(false)
     })
 
     it("queues the post on the in-progress guard instead of submitting a duplicate render", async () => {
@@ -233,8 +232,8 @@ describe("submitScoreRender", () => {
         expect(fetch).not.toHaveBeenCalled()
         expect(runJobMock).not.toHaveBeenCalled()
         // this post now waits on the in-progress render alongside the other scorepost
-        expect(JSON.parse(state.strings.get(renderGuardKey("solo", 456))!)).toEqual(["t3_other", "t3_post1"])
-        expectSetWithTtl(renderGuardKey("solo", 456), RENDER_GUARD_TTL_SECONDS)
+        expect(JSON.parse(state.strings.get(renderGuardKey(456))!)).toEqual(["t3_other", "t3_post1"])
+        expectSetWithTtl(renderGuardKey(456), RENDER_GUARD_TTL_SECONDS)
     })
 
     it("doesn't queue the same post twice", async () => {
@@ -243,7 +242,7 @@ describe("submitScoreRender", () => {
 
         await submitScoreRender("t3_post1", makeScore(), "osu")
 
-        expect(JSON.parse(state.strings.get(renderGuardKey("solo", 456))!)).toEqual(["t3_post1"])
+        expect(JSON.parse(state.strings.get(renderGuardKey(456))!)).toEqual(["t3_post1"])
     })
 
     it("releases the guard when o!rdr refuses the render", async () => {
@@ -253,7 +252,7 @@ describe("submitScoreRender", () => {
         await submitScoreRender("t3_post1", makeScore(), "osu")
 
         expect(runJobMock).not.toHaveBeenCalled()
-        expect(state.strings.has(renderGuardKey("solo", 456))).toBe(false)
+        expect(state.strings.has(renderGuardKey(456))).toBe(false)
     })
 
     it("releases the guard when scheduling the poll fails", async () => {
@@ -263,7 +262,7 @@ describe("submitScoreRender", () => {
 
         await submitScoreRender("t3_post1", makeScore(), "osu")
 
-        expect(state.strings.has(renderGuardKey("solo", 456))).toBe(false)
+        expect(state.strings.has(renderGuardKey(456))).toBe(false)
     })
 
     it.each([
@@ -277,20 +276,6 @@ describe("submitScoreRender", () => {
         expect(fetch).not.toHaveBeenCalled()
         expect(runJobMock).not.toHaveBeenCalled()
         expect(editMock).not.toHaveBeenCalled()
-    })
-
-    it("submits stable plays using the score's ID under the legacy type", async () => {
-        storeDocument()
-        vi.mocked(fetch).mockResolvedValue({ ok: true, json: async () => ({ renderID: 95, errorCode: 0 }) } as Response)
-
-        await submitScoreRender("t3_post1", makeScore({ is_stable: true }), "osu")
-
-        // the render is submitted for the score's ID under the legacy scheme, and the poll job carries the same IDs
-        expect(fetch).toHaveBeenCalledTimes(1)
-        expect(JSON.parse(state.strings.get(renderGuardKey("legacy", 456))!)).toEqual(["t3_post1"])
-        const job = vi.mocked(scheduler.runJob).mock.calls[0]![0] as { name: string; data: SchedulerOrdrPollInput; runAt: Date }
-        expect(job.data.scoreId).toBe(456)
-        expect(job.data.scoreType).toBe("legacy")
     })
 
     it("submits the replay when has_replay is unknown (the osu! API doesn't always supply it)", async () => {
@@ -307,7 +292,7 @@ describe("submitScoreRender", () => {
 describe("pollRender", () => {
     it("re-adds the cached video link without polling when the score's video was already cached (e.g. a redelivered job)", async () => {
         storeDocument()
-        state.strings.set(renderVideoKey("solo", 456), VIDEO_URL)
+        state.strings.set(renderVideoKey(456), VIDEO_URL)
 
         await pollRender(makePayload())
 
@@ -321,7 +306,7 @@ describe("pollRender", () => {
         // the previous poll cached the URL and edited the job's post, but died before draining the waiting list
         storeDocument("t3_post1")
         storeDocument("t3_post2")
-        state.strings.set(renderVideoKey("solo", 456), VIDEO_URL)
+        state.strings.set(renderVideoKey(456), VIDEO_URL)
         storeGuard(["t3_post1", "t3_post2"])
         await addVideoToComment("t3_post1", VIDEO_URL)
 
@@ -330,7 +315,7 @@ describe("pollRender", () => {
         // both the job's post (no-op, it already has the link) and the waiting post got the link, guard released
         expect(editMock).toHaveBeenCalledTimes(2)
         expect(isVideoHeading(editedDocument(1)[0])).toBe(true)
-        expect(state.strings.has(renderGuardKey("solo", 456))).toBe(false)
+        expect(state.strings.has(renderGuardKey(456))).toBe(false)
     })
 
     it("adds the video link, caches the URL and releases the guard when the render is done", async () => {
@@ -344,9 +329,9 @@ describe("pollRender", () => {
         const document = editedDocument()
         expect(isVideoHeading(document[0])).toBe(true)
         expect((document[0] as any).c[0].u).toBe(VIDEO_URL)
-        expect(state.strings.get(renderVideoKey("solo", 456))).toBe(VIDEO_URL)
-        expectSetWithTtl(renderVideoKey("solo", 456), RENDER_VIDEO_TTL_SECONDS)
-        expect(state.strings.has(renderGuardKey("solo", 456))).toBe(false)
+        expect(state.strings.get(renderVideoKey(456))).toBe(VIDEO_URL)
+        expectSetWithTtl(renderVideoKey(456), RENDER_VIDEO_TTL_SECONDS)
+        expect(state.strings.has(renderGuardKey(456))).toBe(false)
         expect(runJobMock).not.toHaveBeenCalled()
     })
 
@@ -362,7 +347,7 @@ describe("pollRender", () => {
         expect(editMock).toHaveBeenCalledTimes(2)
         expect(isVideoHeading(editedDocument(0)[0])).toBe(true)
         expect(isVideoHeading(editedDocument(1)[0])).toBe(true)
-        expect(state.strings.has(renderGuardKey("solo", 456))).toBe(false)
+        expect(state.strings.has(renderGuardKey(456))).toBe(false)
     })
 
     it("clears the state without editing when the render failed", async () => {
@@ -373,7 +358,7 @@ describe("pollRender", () => {
         await pollRender(makePayload())
 
         expect(editMock).not.toHaveBeenCalled()
-        expect(state.strings.has(renderGuardKey("solo", 456))).toBe(false)
+        expect(state.strings.has(renderGuardKey(456))).toBe(false)
         expect(runJobMock).not.toHaveBeenCalled()
     })
 
@@ -390,7 +375,7 @@ describe("pollRender", () => {
         expect(job.data).toEqual(payload)
         expect(job.runAt.getTime()).toBeLessThanOrEqual(Date.now() + GET_RENDERS_POLL_INTERVAL_MS + 100)
         // the guard is kept so posts arriving meanwhile still wait on the render
-        expect(state.strings.has(renderGuardKey("solo", 456))).toBe(true)
+        expect(state.strings.has(renderGuardKey(456))).toBe(true)
         expect(editMock).not.toHaveBeenCalled()
     })
 
@@ -401,7 +386,7 @@ describe("pollRender", () => {
         await pollRender(makePayload())
 
         expect(runJobMock).toHaveBeenCalledTimes(1)
-        expect(state.strings.has(renderGuardKey("solo", 456))).toBe(true)
+        expect(state.strings.has(renderGuardKey(456))).toBe(true)
     })
 
     it("gives up after the render timeout", async () => {
@@ -411,7 +396,7 @@ describe("pollRender", () => {
         await pollRender(makePayload({ submittedAt: Date.now() - RENDER_TIMEOUT_MS - 1000 }))
 
         expect(runJobMock).not.toHaveBeenCalled()
-        expect(state.strings.has(renderGuardKey("solo", 456))).toBe(false)
+        expect(state.strings.has(renderGuardKey(456))).toBe(false)
         expect(editMock).not.toHaveBeenCalled()
     })
 

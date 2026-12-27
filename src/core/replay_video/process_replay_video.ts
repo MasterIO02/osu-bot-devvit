@@ -1,6 +1,6 @@
 import { scheduler } from "@devvit/web/server"
 import { redis } from "@devvit/redis"
-import { submitRender, getRender, scoreIdType, replayScoreId, type ScoreIdType } from "../requests/ordr"
+import { submitRender, getRender } from "../requests/ordr"
 import type { Score, Gamemode } from "../requests/osu_api"
 import { findOwnComment } from "../find_own_comment"
 import { isVideoHeading, buildVideoHeading } from "./rtjson"
@@ -21,11 +21,10 @@ export async function submitScoreRender(postId: `t3_${string}`, postedPlay: Scor
         return
     }
 
-    const scoreId = replayScoreId(postedPlay)
-    const scoreType = scoreIdType(postedPlay)
+    const scoreId = postedPlay.id
 
     // the score was rendered before: add the cached video link to the comment
-    const cachedUrl = await redis.get(renderVideoKey(scoreType, scoreId))
+    const cachedUrl = await redis.get(renderVideoKey(scoreId))
     if (cachedUrl) {
         console.log(`Score ${scoreId} was already rendered, adding the cached video link to the comment on ${postId}`)
         await addVideoToComment(postId, cachedUrl)
@@ -34,18 +33,18 @@ export async function submitScoreRender(postId: `t3_${string}`, postedPlay: Scor
 
     // the guard holds until the render completes or times out; its value is the list of posts waiting on the render, this one first.
     // this is so we can give the same render for multiple scoreposts of the same score that could get posted at the same time
-    const guardSet = await redis.set(renderGuardKey(scoreType, scoreId), JSON.stringify([postId]), {
+    const guardSet = await redis.set(renderGuardKey(scoreId), JSON.stringify([postId]), {
         nx: true,
         expiration: new Date(Date.now() + RENDER_GUARD_TTL_SECONDS * 1000)
     })
     if (!guardSet) {
         // another scorepost of the same score is being rendered: wait for it instead of submitting a duplicate render.
         // queue this post so the poll adds the video link to its comment once the render completes
-        const waiting = await getWaitingPosts(scoreType, scoreId)
+        const waiting = await getWaitingPosts(scoreId)
         if (!waiting.includes(postId)) {
             waiting.push(postId)
             // plain SET overwrites the TTL, so re-apply it
-            await redis.set(renderGuardKey(scoreType, scoreId), JSON.stringify(waiting), {
+            await redis.set(renderGuardKey(scoreId), JSON.stringify(waiting), {
                 expiration: new Date(Date.now() + RENDER_GUARD_TTL_SECONDS * 1000)
             })
         }
@@ -56,17 +55,17 @@ export async function submitScoreRender(postId: `t3_${string}`, postedPlay: Scor
     const result = await submitRender(postedPlay)
     if (result.error) {
         // release the guard so a future scorepost of the same score can retry
-        await redis.del(renderGuardKey(scoreType, scoreId))
+        await redis.del(renderGuardKey(scoreId))
         return
     }
 
     const { renderID } = result.data
     try {
-        await scheduler.runJob({ name: RENDER_JOB_NAME, data: { renderID, postId, scoreId, scoreType, submittedAt: Date.now() }, runAt: new Date(Date.now() + GET_RENDERS_POLL_INTERVAL_MS) })
+        await scheduler.runJob({ name: RENDER_JOB_NAME, data: { renderID, postId, scoreId, submittedAt: Date.now() }, runAt: new Date(Date.now() + GET_RENDERS_POLL_INTERVAL_MS) })
     } catch (err) {
         // the poll chain never started: release the guard so a future scorepost of the same score can retry
         console.error(`Failed to schedule the poll of render ${renderID}, releasing the render guard of score ${scoreId}:`, err)
-        await redis.del(renderGuardKey(scoreType, scoreId))
+        await redis.del(renderGuardKey(scoreId))
     }
 }
 
@@ -76,7 +75,7 @@ export async function submitScoreRender(postId: `t3_${string}`, postedPlay: Scor
  */
 export async function pollRender(data: SchedulerOrdrPollInput): Promise<void> {
     // the render was already completed: run the completion again with the cached URL
-    const cachedUrl = await redis.get(renderVideoKey(data.scoreType, data.scoreId))
+    const cachedUrl = await redis.get(renderVideoKey(data.scoreId))
     if (cachedUrl) {
         await finishRender(data, cachedUrl)
         return
@@ -92,14 +91,14 @@ export async function pollRender(data: SchedulerOrdrPollInput): Promise<void> {
     if (!result.error && result.data.status === "failed") {
         // rip
         console.log(`Render ${data.renderID} of score ${data.scoreId} failed: ${result.data.reason}`)
-        await clearGuard(data.scoreType, data.scoreId)
+        await clearGuard(data.scoreId)
         return
     }
 
     // still pending: give up after the render timeout
     if (Date.now() - data.submittedAt > RENDER_TIMEOUT_MS) {
         console.log(`Render ${data.renderID} of score ${data.scoreId} timed out after ${RENDER_TIMEOUT_MS / 1000}s, giving up`)
-        await clearGuard(data.scoreType, data.scoreId)
+        await clearGuard(data.scoreId)
         return
     }
 
@@ -112,21 +111,21 @@ export async function pollRender(data: SchedulerOrdrPollInput): Promise<void> {
  */
 async function finishRender(data: SchedulerOrdrPollInput, videoUrl: string): Promise<void> {
     // cache the video URL first, so scoreposts of the same score arriving from now on get the link straight from it
-    await redis.set(renderVideoKey(data.scoreType, data.scoreId), videoUrl, {
+    await redis.set(renderVideoKey(data.scoreId), videoUrl, {
         expiration: new Date(Date.now() + RENDER_VIDEO_TTL_SECONDS * 1000)
     })
     await addVideoToComment(data.postId, videoUrl)
     // scoreposts of the same score that arrived while the render was in progress: their comments get the link too
-    for (const postId of await getWaitingPosts(data.scoreType, data.scoreId)) {
+    for (const postId of await getWaitingPosts(data.scoreId)) {
         if (postId === data.postId) continue // ignore the post we're trying to process
         await addVideoToComment(postId as `t3_${string}`, videoUrl)
     }
-    await clearGuard(data.scoreType, data.scoreId)
+    await clearGuard(data.scoreId)
 }
 
 /** @returns the postIds waiting on a score's in-progress render */
-async function getWaitingPosts(scoreType: ScoreIdType, scoreId: number): Promise<string[]> {
-    const guard = await redis.get(renderGuardKey(scoreType, scoreId))
+async function getWaitingPosts(scoreId: number): Promise<string[]> {
+    const guard = await redis.get(renderGuardKey(scoreId))
     if (!guard) return []
     try {
         return JSON.parse(guard) as string[]
@@ -137,8 +136,8 @@ async function getWaitingPosts(scoreType: ScoreIdType, scoreId: number): Promise
 }
 
 /** release the score's in-progress guard, dropping any posts still waiting on the render (they get nothing) */
-async function clearGuard(scoreType: ScoreIdType, scoreId: number): Promise<void> {
-    await redis.del(renderGuardKey(scoreType, scoreId))
+async function clearGuard(scoreId: number): Promise<void> {
+    await redis.del(renderGuardKey(scoreId))
 }
 
 /**

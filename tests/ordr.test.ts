@@ -12,11 +12,10 @@ vi.mock("@devvit/web/server", async importOriginal => {
     }
 })
 
-/** a minimal normalized score, lazer (solo) by default */
+/** a minimal normalized score */
 function makeScore(overrides: Partial<Score> = {}): Score {
     return {
         id: 456,
-        legacy_score_id: null,
         has_replay: true,
         user_id: 1,
         username: "TestPlayer",
@@ -57,7 +56,7 @@ describe("submitRender", () => {
         // only the fields o!rdr needs are pinned; the render settings (resolution, overlays, skin, ...) are free to change
         const form = firstCallInit().body as FormData
         expect(form.get("replayScoreId")).toBe("456")
-        expect(form.get("replayScoreIdType")).toBe("solo")
+        expect(form.get("replayScoreIdType")).toBeNull()
         expect(form.get("verificationKey")).toBe("test-ordr-key")
     })
 
@@ -76,17 +75,6 @@ describe("submitRender", () => {
         expect(form.get("skin")).toBe(expectedSkin)
         // and the skin only applies because custom skins are enabled
         expect(form.get("customSkin")).toBe("true")
-    })
-
-    it("submits stable plays using the score's ID under the legacy type", async () => {
-        vi.mocked(fetch).mockResolvedValueOnce({ ok: true, json: async () => ({ renderID: 96, errorCode: 0 }) } as Response)
-
-        const result = await submitRender(makeScore({ is_stable: true }))
-
-        expect(result.error).toBe(false)
-        const form = firstCallInit().body as FormData
-        expect(form.get("replayScoreId")).toBe("456")
-        expect(form.get("replayScoreIdType")).toBe("legacy")
     })
 
     it("errors on a non-2xx response (o!rdr signals every refusal that way, with errorCode/message in the body)", async () => {
