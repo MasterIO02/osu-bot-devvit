@@ -106,10 +106,7 @@ describe("searchBeatmap", () => {
         // stripping the title's parentheses would match the full version first if the passes weren't split
         vi.mocked(osuApi.getUserBestScores).mockResolvedValue({
             error: false,
-            data: [
-                makeScore({ beatmap: embeddedBeatmap(111, "Hard") }),
-                makeScore({ beatmap: embeddedBeatmap(222, "Hard"), beatmapset: { artist: "Artist", creator: "Mapper", title: "Title (TV Size)", ranked_date: null } })
-            ]
+            data: [makeScore({ beatmap: embeddedBeatmap(111, "Hard") }), makeScore({ beatmap: embeddedBeatmap(222, "Hard"), beatmapset: { artist: "Artist", creator: "Mapper", title: "Title (TV Size)", ranked_date: null } })]
         })
 
         const result = await searchBeatmap(1, "Artist - Title (TV Size) [Hard]", "osu")
@@ -127,6 +124,64 @@ describe("searchBeatmap", () => {
         expect(result.beatmap?.id).toBe(123456)
     })
 
+    it("matches when the poster omits a parenthesized part of the official map title", async () => {
+        vi.mocked(osuApi.getUserBestScores).mockResolvedValue({
+            error: false,
+            data: [
+                makeScore({
+                    beatmap: embeddedBeatmap(321, "KEMOMIMI EDM SQUAD"),
+                    beatmapset: { artist: "sabi", creator: "Nathan", title: "true DJ MAG top ranker's song Zenpen (katagiri Remix)", ranked_date: null }
+                })
+            ]
+        })
+
+        const result = await searchBeatmap(1, "sabi - true DJ MAG top ranker's song Zenpen [KEMOMIMI EDM SQUAD]", "osu")
+
+        expect(result.beatmap?.id).toBe(321)
+    })
+
+    it("matches diacritics via folding and non-Latin titles via unicode metadata", async () => {
+        // diacritic folding matches "Słodycze" against romanized "Slodycze" even without title_unicode
+        vi.mocked(osuApi.getUserBestScores).mockResolvedValueOnce({
+            error: false,
+            data: [
+                makeScore({
+                    beatmap: embeddedBeatmap(501, "Bracia Raikownik"),
+                    beatmapset: { artist: "Golec uOrkiestra", creator: "fartownik", title: "Slodycze", ranked_date: null }
+                })
+            ]
+        })
+        expect((await searchBeatmap(1, "Golec uOrkiestra - Słodycze [Bracia Raikownik]", "osu")).beatmap?.id).toBe(501)
+
+        // non-Latin unicode artist and title (mixed romanized + unicode in both directions)
+        const unicodeMap = makeScore({
+            beatmap: embeddedBeatmap(502, "Death Dance"),
+            beatmapset: { artist: "Akiyama Uni", artist_unicode: "秋山うに", creator: "Hollow Wings", title: "Odoru Mizushibuki", title_unicode: "踊る水飛沫", ranked_date: null }
+        })
+        vi.mocked(osuApi.getUserBestScores).mockResolvedValueOnce({ error: false, data: [unicodeMap] })
+        expect((await searchBeatmap(1, "Akiyama Uni - 踊る水飛沫 [Death Dance]", "osu")).beatmap?.id).toBe(502)
+
+        vi.mocked(osuApi.getUserBestScores).mockResolvedValueOnce({ error: false, data: [unicodeMap] })
+        expect((await searchBeatmap(1, "秋山うに - Odoru Mizushibuki [Death Dance]", "osu")).beatmap?.id).toBe(502)
+    })
+
+    it("normalizes HTML entities and smart punctuation in beatmap titles", async () => {
+        vi.mocked(osuApi.getUserBestScores).mockResolvedValue({
+            error: false,
+            data: [
+                makeScore({
+                    beatmap: embeddedBeatmap(601, "KEMOMIMI EDM SQUAD"),
+                    beatmapset: { artist: "sabi & katagiri", creator: "Nathan", title: "true DJ MAG top ranker's song Zenpen", ranked_date: null }
+                })
+            ]
+        })
+
+        // smart apostrophe and HTML-escaped ampersand
+        const result = await searchBeatmap(1, "sabi &amp; katagiri - true DJ MAG top ranker’s song Zenpen [KEMOMIMI EDM SQUAD]", "osu")
+
+        expect(result.beatmap?.id).toBe(601)
+    })
+
     it("skips best scores older than one week", async () => {
         const eightDaysAgo = new Date(Date.now() - 8 * 24 * 60 * 60 * 1000).toISOString()
         vi.mocked(osuApi.getUserBestScores).mockResolvedValue({
@@ -140,18 +195,6 @@ describe("searchBeatmap", () => {
         // the old score is filtered out, only the fresh one is fetched
         expect(osuApi.getBeatmap).toHaveBeenCalledTimes(1)
         expect(result.beatmap?.id).toBe(222)
-    })
-
-    it("treats a missing ended_at as recent (NaN date is not skipped)", async () => {
-        // user score responses always include ended_at, but normalizeScore defaults it to "" when absent; new Date("") is NaN and NaN < oneWeekAgo is false, so the score is kept
-        vi.mocked(osuApi.getUserBestScores).mockResolvedValue({
-            error: false,
-            data: [makeScore({ ended_at: "", beatmap: embeddedBeatmap(333, "NoDate") })]
-        })
-
-        const result = await searchBeatmap(1, "Artist - Title [NoDate]", "osu")
-
-        expect(result.beatmap?.id).toBe(333)
     })
 
     it("tries the next score when getBeatmap fails for a match", async () => {

@@ -1,3 +1,4 @@
+import { unescape } from "es-toolkit"
 import type { CommentV2 } from "@devvit/web/shared"
 import { reddit, type Comment } from "@devvit/web/server"
 import { redis } from "@devvit/redis"
@@ -20,7 +21,7 @@ export async function processVideoLinks(comment: CommentV2) {
     if (!comment.parentId?.startsWith("t3_")) return
 
     // reddit's rich text editor escapes markdown punctuation like "_" -> "\_" inside URLs, so we need to unescape before youtubeUrlRegex to not get the link cut off at the first backslash
-    const unescapedBody = comment.body.replace(/\\([_\-?=&])/g, "$1")
+    const unescapedBody = unescape(comment.body).replace(/\\([_\-?=&])/g, "$1")
     const videoMatch = youtubeUrlRegex.exec(unescapedBody)
     if (!videoMatch) return
     const videoId = videoMatch[1]!

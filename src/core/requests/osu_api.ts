@@ -32,8 +32,10 @@ const UserSchema = z.object({
  */
 const BeatmapsetSchema = z.object({
     artist: z.string(),
+    artist_unicode: z.string().nullable().optional(),
     creator: z.string(),
     title: z.string(),
+    title_unicode: z.string().nullable().optional(),
     ranked_date: z.string().nullable().optional()
 })
 

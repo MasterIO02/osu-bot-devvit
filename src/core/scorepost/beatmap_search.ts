@@ -1,4 +1,5 @@
-import { getUserBestScores, getUserRecentScores, getBeatmap, type Score, type BeatmapExtended, type Gamemode } from "../requests/osu_api"
+import { deburr, unescape } from "es-toolkit"
+import { getUserBestScores, getUserRecentScores, getBeatmap, type Score, type BeatmapExtended, type Beatmapset, type Gamemode } from "../requests/osu_api"
 import { parensRegex } from "./consts"
 
 export interface SearchResult {
@@ -66,11 +67,12 @@ async function searchRecent(userId: number, beatmapStr: string, mode: Gamemode):
  */
 async function findMatch(candidates: Score[], beatmapStr: string): Promise<BeatmapMatch | null> {
     // try to match all beatmaps on matchesBeatmap first, then matchesBeatmapStripped
-    // matchesBeatmapStripped is used for the edge case where scoreposter adds more data to a beatmap title, while it's not there in the actual beatmap
-    // example: scoreposter adds "(new remix)" while map doesn't have that, we'll try to match the map without that "(new remix)"
+    // matchesBeatmapStripped is used for the edge case where scoreposter adds or omits parenthesized data in a beatmap title
+    // example: scoreposter adds "(new remix)" while map doesn't have that, or omits "(TV Size)" that is in the map, so we'll try to match without them
     for (const matches of [matchesBeatmap, matchesBeatmapStripped]) {
         for (const score of candidates) {
-            if (!matches(scoreMapStr(score.beatmap!, score.beatmapset!), beatmapStr)) continue
+            const apiStrs = scoreMapStrs(score.beatmap!, score.beatmapset!)
+            if (!apiStrs.some(apiStr => matches(apiStr, beatmapStr))) continue
 
             const bmap = await getBeatmap(score.beatmap!.id)
             if (!bmap.error) return { beatmap: bmap.data, score }
@@ -79,20 +81,39 @@ async function findMatch(candidates: Score[], beatmapStr: string): Promise<Beatm
     return null
 }
 
-/** build a beatmap display string from score-level beatmap + beatmapset data */
-function scoreMapStr(beatmap: { version: string }, beatmapset: { artist: string; title: string }): string {
-    return `${beatmapset.artist} - ${beatmapset.title} [${beatmap.version}]`
+/** build all artist/title display string variants (romanized and unicode) for a score's beatmap */
+function scoreMapStrs(beatmap: { version: string }, beatmapset: Pick<Beatmapset, "artist" | "artist_unicode" | "title" | "title_unicode">): string[] {
+    const artists = new Set([beatmapset.artist])
+    if (beatmapset.artist_unicode) artists.add(beatmapset.artist_unicode)
+
+    const titles = new Set([beatmapset.title])
+    if (beatmapset.title_unicode) titles.add(beatmapset.title_unicode)
+
+    const strs: string[] = []
+    for (const artist of artists) {
+        for (const title of titles) {
+            strs.push(`${artist} - ${title} [${beatmap.version}]`)
+        }
+    }
+    return strs
 }
 
-/** check if two beatmap strings match (case-insensitive, partial match) */
+/** check if two beatmap strings match (normalized, partial match) */
 function matchesBeatmap(apiStr: string, titleStr: string): boolean {
-    const a = apiStr.toLowerCase()
-    const t = titleStr.toLowerCase()
-    return a === t || a.includes(t) || t.includes(a)
+    const a = normalizeBeatmapStr(apiStr)
+    const t = normalizeBeatmapStr(titleStr)
+    if (!a || !t) return false
+    return a.includes(t) || t.includes(a)
 }
 
-/** like matchesBeatmap, but with parenthesized decorations removed from the title ("Song (new remix)" -> "Song") */
+/** like matchesBeatmap, but with parenthesized decorations removed from both strings ("Song (TV Size)" -> "Song") */
 function matchesBeatmapStripped(apiStr: string, titleStr: string): boolean {
-    const stripped = titleStr.replace(parensRegex, "").trim()
-    return stripped !== titleStr && matchesBeatmap(apiStr, stripped)
+    const strippedApi = apiStr.replace(parensRegex, "")
+    const strippedTitle = titleStr.replace(parensRegex, "")
+    return (strippedApi !== apiStr || strippedTitle !== titleStr) && matchesBeatmap(strippedApi, strippedTitle)
+}
+
+/** normalize a beatmap string before comparing */
+function normalizeBeatmapStr(str: string): string {
+    return deburr(unescape(str)).toLowerCase().replace(/[‘’]/g, "'").replace(/[“”]/g, '"').replace(/[–—]/g, "-").replace(/\s+/g, " ").trim()
 }

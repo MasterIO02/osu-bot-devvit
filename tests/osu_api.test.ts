@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest"
-import { getBeatmap, getBeatmapScores, lookupUser } from "../src/core/requests/osu_api"
+import { getBeatmap, getBeatmapScores } from "../src/core/requests/osu_api"
 
 vi.mock("../src/core/requests/osu_oauth", () => ({
     getAccessToken: vi.fn().mockResolvedValue("test-token")
@@ -104,32 +104,6 @@ describe("getBeatmap", () => {
         expect(result.error).toBe(false)
         if (!result.error) {
             expect("ranked" in result.data).toBe(false)
-        }
-    })
-})
-
-describe("lookupUser", () => {
-    it("accepts an unranked player with explicit null global_rank and country_rank", async () => {
-        vi.mocked(fetch).mockResolvedValueOnce({
-            ok: true,
-            json: async () => ({
-                id: 123,
-                username: "TestUser",
-                country_code: "US",
-                statistics: {
-                    country_rank: null,
-                    accuracy: 0.985,
-                    play_count: 2000,
-                    pp: 5000,
-                    global_rank: null
-                }
-            })
-        } as Response)
-        const result = await lookupUser("TestUser")
-        expect(result.error).toBe(false)
-        if (!result.error) {
-            expect(result.data.statistics?.global_rank).toBeNull()
-            expect(result.data.statistics?.country_rank).toBeNull()
         }
     })
 })

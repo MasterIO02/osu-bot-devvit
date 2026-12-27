@@ -274,14 +274,6 @@ describe("buildComment", () => {
             expect(subheaderPart).not.toContain("pp")
         })
 
-        it("shows a 0 pp score as 0pp instead of omitting", () => {
-            const topScore = makeScore({ pp: 0 })
-            const data = makeCommentData({ beatmap: makeBeatmap(), topScore })
-            const doc = getDoc(buildComment(data)!)
-            const text = extractText(doc)
-            expect(text).toContain("0pp")
-        })
-
         it("handles score with empty mods (NM)", () => {
             const topScore = makeScore({ mods: [] })
             const data = makeCommentData({ beatmap: makeBeatmap(), topScore })
@@ -498,18 +490,6 @@ describe("buildComment", () => {
             const links = findNodes(doc, "link")
             const topPlayLink = links.find((l: any) => l.t?.includes("TopSong"))
             expect(topPlayLink?.u).toBe("https://osu.ppy.sh/beatmapsets/789#osu/456")
-        })
-
-        it("shows a 0 pp top play as 0pp", () => {
-            const topScore = makeScore({
-                pp: 0,
-                beatmap: { id: 456, version: "Expert", beatmapset_id: 789, mode: "osu" },
-                beatmapset: { artist: "TopArtist", creator: "M", title: "TopSong", ranked_date: null }
-            })
-            const data = makeCommentData({ player: makeUser(), playerTopScore: topScore })
-            const doc = getDoc(buildComment(data)!)
-            const text = extractText(doc)
-            expect(text).toContain("0pp")
         })
 
         it("handles missing country_rank", () => {

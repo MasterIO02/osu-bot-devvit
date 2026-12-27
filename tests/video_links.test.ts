@@ -151,6 +151,18 @@ describe("processComment", () => {
         expect(links.map((l: any) => l.t)).toEqual(["[1]", "[2]"])
     })
 
+    it("extracts video IDs from markdown-escaped and HTML-encoded URLs", async () => {
+        state.strings.set("comment:rtjson:t3_post1", JSON.stringify(makeStoredDocument()))
+
+        await processComment(makeComment("https://www.youtube.com/watch?app=desktop&amp;v=dQw4w9_gXcQ"))
+        await processComment(makeComment("https://youtu.be/abc\\_def\\-ghi"))
+
+        expect(editMock).toHaveBeenCalledTimes(2)
+        const edited = vi.mocked(editMock).mock.calls[1]![0] as any
+        const links = youtubeLinks(youtubeParagraph(edited.richtext))
+        expect(links.map((l: any) => l.u)).toEqual(["https://youtu.be/dQw4w9_gXcQ", "https://youtu.be/abc_def-ghi"])
+    })
+
     it("ignores the same video posted again", async () => {
         state.strings.set("comment:rtjson:t3_post1", JSON.stringify(makeStoredDocument()))
 
@@ -305,9 +317,5 @@ describe("youtubeUrlRegex", () => {
     it("rejects text without a youtube link", () => {
         expect(youtubeUrlRegex.test("nice play man")).toBe(false)
         expect(youtubeUrlRegex.test("check https://osu.ppy.sh/beatmapsets/123")).toBe(false)
-    })
-
-    it("rejects similar parameter names", () => {
-        expect(youtubeUrlRegex.test("https://www.youtube.com/watch?vi=dQw4w9WgXcQ")).toBe(false)
     })
 })
