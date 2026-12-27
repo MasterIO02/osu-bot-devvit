@@ -8,6 +8,6 @@ export const commentRtjsonKey = (postId: string) => `comment:rtjson:${postId}`
 export const commentVideosKey = (postId: string) => `comment:videos:${postId}`
 
 /**
- * matches a YouTube video URL in a comment body, capturing the video ID
+ * matches a YouTube video URL in an unescaped comment body, capturing the video ID (letters, digits, "_" and "-")
  */
-export const youtubeUrlRegex = /https?:\/\/(?:www\.|m\.)?(?:youtu\.be\/|youtube\.com\/(?:watch\?(?:[^#\s]*&)?v=|shorts\/))([\w-]+)/i
+export const youtubeUrlRegex = /https?:\/\/(?:www\.|m\.)?(?:youtu\.be\/|youtube\.com\/(?:watch\?(?:[^#\s)\]>]*&(?:amp;)?)?v=|shorts\/))([\w-]+)/i

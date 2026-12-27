@@ -19,7 +19,9 @@ export async function processVideoLinks(comment: CommentV2) {
     // only process comments on the root post, ignore comments on comments
     if (!comment.parentId?.startsWith("t3_")) return
 
-    const videoMatch = youtubeUrlRegex.exec(comment.body)
+    // reddit's rich text editor escapes markdown punctuation like "_" -> "\_" inside URLs, so we need to unescape before youtubeUrlRegex to not get the link cut off at the first backslash
+    const unescapedBody = comment.body.replace(/\\([_\-?=&])/g, "$1")
+    const videoMatch = youtubeUrlRegex.exec(unescapedBody)
     if (!videoMatch) return
     const videoId = videoMatch[1]!
 
