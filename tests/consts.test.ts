@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest"
-import { isScorepostRegex, playerRegex, beatmapRegex, accRegex, tailRegex, scoreV2Regex, parenthesisRegex, bracketsRegex } from "../src/core/scorepost/consts"
+import { isScorepostRegex, playerRegex, beatmapRegex, accRegex, mapperRegex, tailRegex, scoreV2Regex, parenthesisRegex, bracketsRegex } from "../src/core/scorepost/consts"
 
 describe("isScorepostRegex", () => {
     it("matches standard scorepost titles", () => {
@@ -186,6 +186,26 @@ describe("accRegex", () => {
     it("does not match non-accuracy numbers", () => {
         const match = accRegex.exec("Player | Artist - Title [Diff] +HDDT 1423x")
         expect(match).toBeNull()
+    })
+})
+
+describe("mapperRegex", () => {
+    it("extracts mapper from standard comma and pipe star-rating credits", () => {
+        const cases: [string, string][] = [
+            [" (regisnalin, 9.52*) +HDDT 98.50%", "regisnalin"],
+            [" +DT (Sotarks | 11.58*) 97.66%", "Sotarks"],
+            [" (fartownik & nhlx, 11.11*) +HDDT 95.61%", "fartownik & nhlx"],
+            [" (P_O | 9.03★) 99.10%", "P_O"],
+            [" +HDDT (Wither, 10.24* | 6:16 drain) 97.18%", "Wither"]
+        ]
+        for (const [tail, expected] of cases) {
+            expect(mapperRegex.exec(tail)?.[1]?.trim()).toBe(expected)
+        }
+    })
+
+    it("returns null when no mapper credit is present", () => {
+        expect(mapperRegex.exec(" +HDDT 98.50% FC | 970pp")).toBeNull()
+        expect(mapperRegex.exec(" +DT (11.58*) 97.66%")).toBeNull()
     })
 })
 

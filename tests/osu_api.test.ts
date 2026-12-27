@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest"
-import { getBeatmap, getBeatmapScores } from "../src/core/requests/osu_api"
+import { getBeatmap, getBeatmapScores, searchBeatmapsets } from "../src/core/requests/osu_api"
 
 vi.mock("../src/core/requests/osu_oauth", () => ({
     getAccessToken: vi.fn().mockResolvedValue("test-token")
@@ -152,6 +152,65 @@ describe("getBeatmapScores", () => {
             expect(score.statistics?.miss).toBe(20)
             expect(score.is_stable).toBe(false)
             expect(score.statistics).toEqual(lazerScore.statistics)
+        }
+    })
+})
+
+describe("searchBeatmapsets", () => {
+    it("sends integer mode, s=any, nsfw=true, and parses beatmapsets with embedded beatmaps", async () => {
+        vi.mocked(fetch).mockResolvedValueOnce({
+            ok: true,
+            json: async () => ({
+                beatmapsets: [
+                    {
+                        artist: "Golec uOrkiestra",
+                        artist_unicode: "Golec uOrkiestra",
+                        creator: "fartownik",
+                        title: "Slodycze",
+                        title_unicode: "Słodycze",
+                        ranked_date: null,
+                        beatmaps: [{ id: 123456, version: "Bracia Raikownik", beatmapset_id: 789, mode: "osu" }]
+                    }
+                ]
+            })
+        } as Response)
+
+        const result = await searchBeatmapsets("Golec uOrkiestra Słodycze", "osu")
+
+        const requestedUrl = new URL(vi.mocked(fetch).mock.calls[0]![0] as string)
+        expect(requestedUrl.pathname).toBe("/api/v2/beatmapsets/search")
+        expect(requestedUrl.searchParams.get("q")).toBe("Golec uOrkiestra Słodycze")
+        expect(requestedUrl.searchParams.get("m")).toBe("0")
+        expect(requestedUrl.searchParams.get("s")).toBe("any")
+        expect(requestedUrl.searchParams.get("nsfw")).toBe("true")
+        expect(requestedUrl.searchParams.get("c")).toBeNull()
+
+        expect(result.error).toBe(false)
+        if (!result.error) {
+            expect(result.data.beatmapsets).toHaveLength(1)
+            expect(result.data.beatmapsets[0]!.beatmaps[0]!.id).toBe(123456)
+        }
+    })
+
+    it("includes c=converts and the integer mode for non-standard modes", async () => {
+        const modeInts: [Parameters<typeof searchBeatmapsets>[1], string][] = [
+            ["taiko", "1"],
+            ["fruits", "2"],
+            ["mania", "3"]
+        ]
+
+        for (const [mode, expectedInt] of modeInts) {
+            vi.mocked(fetch).mockResolvedValueOnce({
+                ok: true,
+                json: async () => ({ beatmapsets: [] })
+            } as Response)
+
+            await searchBeatmapsets("Artist Title", mode)
+
+            const lastCall = vi.mocked(fetch).mock.calls.at(-1)!
+            const requestedUrl = new URL(lastCall[0] as string)
+            expect(requestedUrl.searchParams.get("m")).toBe(expectedInt)
+            expect(requestedUrl.searchParams.get("c")).toBe("converts")
         }
     })
 })

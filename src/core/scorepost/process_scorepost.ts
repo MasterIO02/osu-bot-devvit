@@ -1,6 +1,6 @@
 import type { PostV2 } from "@devvit/web/shared"
 import { reddit, type Comment } from "@devvit/web/server"
-import { playerRegex, beatmapRegex, accRegex, tailRegex, parensRegex } from "./consts"
+import { playerRegex, beatmapRegex, accRegex, mapperRegex, tailRegex, parensRegex } from "./consts"
 import { getMods, sameMods } from "./helpers/get_mods"
 import { matchGamemode } from "./helpers/match_gamemode"
 import { lookupUser, getBeatmapScores, type Mod, type Score, type BeatmapOwner } from "../requests/osu_api"
@@ -41,6 +41,9 @@ export async function processScorepost(post: PostV2) {
     // don't accept out-of-range acc values
     if (acc !== null && (acc < 0 || acc > 100)) acc = null
 
+    const mapperMatch = tailMatch?.[1] ? mapperRegex.exec(tailMatch[1]) : null
+    const mapper = mapperMatch?.[1]?.trim() || null
+
     const mods: Mod[] = getMods(post.title)
 
     const postId = post.id as `t3_${string}`
@@ -60,10 +63,10 @@ export async function processScorepost(post: PostV2) {
     }
     const player = playerResult.data
 
-    // search for the beatmap via player's plays
-    // when the beatmap isn't found (score too old to be in the player's recent/best lists) we will fall back to a player-only comment
-    // the matched score is the play the beatmap was found through: plausibly the posted play itself
-    const { beatmap, topPlay, matchedScore } = await searchBeatmap(player.id, beatmapStr, gamemode)
+    // search for the beatmap via player's plays first, and fall back to osu!-wide beatmapset search if not found there
+    // when the beatmap isn't found anywhere we will fall back to a player-only comment
+    // the matched score is the play the beatmap was found through: plausibly the posted play itself (null if found via osu!-wide search)
+    const { beatmap, topPlay, matchedScore } = await searchBeatmap(player.id, beatmapStr, gamemode, mapper)
     if (!beatmap) console.log(`Beatmap "${beatmapStr}" not found for player "${playerName}", building a player-only comment`)
 
     // get map leaderboard and max combo

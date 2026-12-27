@@ -35,6 +35,9 @@ export const beatmapRegex = /.+[|丨](.+?-.+?\[(?:[^\[\]]|\[[^\]]*\])*\])/
 /** matches the accuracy (any number before "%") */
 export const accRegex = /(\d{1,3}(?:[\.,]\d+)?)%/
 
+/** matches the mapper name in a "(Mapper, 9.52*)" or "(Mapper | 9.52*)" credit in the title tail */
+export const mapperRegex = /\(([^,|()]+?)\s*[,|]\s*\d+(?:[.,]\d+)?\s*[*★⭐][^)]*\)/
+
 /** matches anything between parenthesis */
 export const parenthesisRegex = /\((.+?)\)/
 

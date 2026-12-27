@@ -261,6 +261,18 @@ describe("E2E: Scorepost Processing", () => {
             expect(beatmapSearch.searchBeatmap).toHaveBeenCalled()
         })
 
+        it("extracts and passes the mapper credit from the title tail to searchBeatmap", async () => {
+            const post = makePost("mrekk | Golec uOrkiestra - Słodycze [Bracia Raikownik] (fartownik & nhlx, 11.11*) +HDDT 95.61%")
+
+            vi.mocked(osuApi.lookupUser).mockResolvedValue({ error: false, data: makeUser() })
+            vi.mocked(beatmapSearch.searchBeatmap).mockResolvedValue({ beatmap: makeBeatmap(), matchedScore: null, topPlay: null })
+            vi.mocked(osuApi.getBeatmapScores).mockResolvedValue({ error: false, data: { scores: [] } })
+
+            await processScorepost(post)
+
+            expect(beatmapSearch.searchBeatmap).toHaveBeenCalledWith(expect.any(Number), "Golec uOrkiestra - Słodycze [Bracia Raikownik]", "osu", "fartownik & nhlx")
+        })
+
         it("processes scorepost with mods", async () => {
             const post = makePost("Player | Artist - Song [Insane] +HDDT 98.5% FC")
 
@@ -396,7 +408,7 @@ describe("E2E: Scorepost Processing", () => {
 
                 await processScorepost(post)
 
-                expect(beatmapSearch.searchBeatmap).toHaveBeenCalledWith(expect.any(Number), expect.any(String), mode)
+                expect(beatmapSearch.searchBeatmap).toHaveBeenCalledWith(expect.any(Number), expect.any(String), mode, null)
             })
         })
     })

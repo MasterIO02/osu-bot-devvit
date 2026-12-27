@@ -1,7 +1,7 @@
 import { describe, it, expect, vi, beforeEach } from "vitest"
 import { searchBeatmap } from "../src/core/scorepost/beatmap_search"
 import * as osuApi from "../src/core/requests/osu_api"
-import type { BeatmapExtended, Score } from "../src/core/requests/osu_api"
+import type { BeatmapExtended, BeatmapsetSearchItem, Score } from "../src/core/requests/osu_api"
 
 // mock the osu! API module so no real requests are made; every test sets the mocks it needs
 vi.mock("../src/core/requests/osu_api")
@@ -27,8 +27,19 @@ function makeBeatmap(overrides: Partial<BeatmapExtended> = {}): BeatmapExtended 
 }
 
 /** the score's map display string is `${beatmapset.artist} - ${beatmapset.title} [${beatmap.version}]` */
-function embeddedBeatmap(id: number, version: string) {
-    return { id, version, beatmapset_id: 123456, mode: "osu" }
+function embeddedBeatmap(id: number, version: string, mode = "osu") {
+    return { id, version, beatmapset_id: 123456, mode }
+}
+
+function makeSearchSet(overrides: Partial<BeatmapsetSearchItem> = {}): BeatmapsetSearchItem {
+    return {
+        artist: "Artist",
+        creator: "Mapper",
+        title: "Title",
+        ranked_date: null,
+        beatmaps: [embeddedBeatmap(123456, "Hard")],
+        ...overrides
+    }
 }
 
 function makeScore(overrides: Partial<Score> = {}): Score {
@@ -56,9 +67,10 @@ const MATCHING_MAP = "Artist - Title [Hard]"
 
 beforeEach(() => {
     vi.clearAllMocks()
-    // defaults: no scores anywhere, getBeatmap echoes the requested id
+    // defaults: no scores or search results anywhere, getBeatmap echoes the requested id
     vi.mocked(osuApi.getUserBestScores).mockResolvedValue({ error: false, data: [] })
     vi.mocked(osuApi.getUserRecentScores).mockResolvedValue({ error: false, data: [] })
+    vi.mocked(osuApi.searchBeatmapsets).mockResolvedValue({ error: false, data: { beatmapsets: [] } })
     vi.mocked(osuApi.getBeatmap).mockImplementation(async (id: number) => ({ error: false, data: makeBeatmap({ id }) }))
 })
 
@@ -73,8 +85,9 @@ describe("searchBeatmap", () => {
         expect(result.topPlay?.beatmap?.id).toBe(123456)
         // the matched score is the play the beatmap was found through
         expect(result.matchedScore?.beatmap?.id).toBe(123456)
-        // found in best scores, no need to look at recent plays
+        // found in best scores, no need to look at recent plays or osu!-wide search
         expect(osuApi.getUserRecentScores).not.toHaveBeenCalled()
+        expect(osuApi.searchBeatmapsets).not.toHaveBeenCalled()
     })
 
     it("passes the player id and gamemode through to the API calls", async () => {
@@ -276,12 +289,104 @@ describe("searchBeatmap", () => {
         expect(result.matchedScore).toBeNull()
     })
 
-    it("returns null when both requests error", async () => {
+    it("returns null when all requests error", async () => {
         vi.mocked(osuApi.getUserBestScores).mockResolvedValue({ error: true })
         vi.mocked(osuApi.getUserRecentScores).mockResolvedValue({ error: true })
+        vi.mocked(osuApi.searchBeatmapsets).mockResolvedValue({ error: true })
 
         const result = await searchBeatmap(1, MATCHING_MAP, "osu")
 
         expect(result.beatmap).toBeNull()
+    })
+
+    describe("osu!-wide beatmapset search fallback", () => {
+        it("falls back to searchBeatmapsets when not found in best or recent plays, keeping matchedScore null", async () => {
+            const topPlay = makeScore({ beatmap: embeddedBeatmap(999, "Other"), pp: 1200 })
+            vi.mocked(osuApi.getUserBestScores).mockResolvedValue({ error: false, data: [topPlay] })
+            vi.mocked(osuApi.searchBeatmapsets).mockResolvedValue({
+                error: false,
+                data: { beatmapsets: [makeSearchSet()] }
+            })
+
+            const result = await searchBeatmap(1, MATCHING_MAP, "osu")
+
+            expect(osuApi.searchBeatmapsets).toHaveBeenCalledWith("Artist Title Hard", "osu")
+            expect(result.beatmap?.id).toBe(123456)
+            expect(result.matchedScore).toBeNull()
+            expect(result.topPlay).toBe(topPlay)
+        })
+
+        it("sanitizes search query operators and HTML entities", async () => {
+            vi.mocked(osuApi.searchBeatmapsets).mockResolvedValue({
+                error: false,
+                data: {
+                    beatmapsets: [
+                        makeSearchSet({
+                            artist: "Mitsukiyo & Co",
+                            title: "Gregorius | Symphony",
+                            beatmaps: [embeddedBeatmap(777, "Tempestuous Danza")]
+                        })
+                    ]
+                }
+            })
+
+            const result = await searchBeatmap(1, "Mitsukiyo &amp; Co - Gregorius | Symphony [Tempestuous Danza]", "osu")
+
+            expect(osuApi.searchBeatmapsets).toHaveBeenCalledWith("Mitsukiyo & Co Gregorius Symphony Tempestuous Danza", "osu")
+            expect(result.beatmap?.id).toBe(777)
+        })
+
+        it("disambiguates multiple matching beatmapsets using the mapper credit (including collabs)", async () => {
+            vi.mocked(osuApi.searchBeatmapsets).mockResolvedValue({
+                error: false,
+                data: {
+                    beatmapsets: [makeSearchSet({ creator: "OtherMapper", beatmaps: [embeddedBeatmap(111, "Extra")] }), makeSearchSet({ creator: "fartownik", beatmaps: [embeddedBeatmap(222, "Extra")] })]
+                }
+            })
+
+            const result = await searchBeatmap(1, "Artist - Title [Extra]", "osu", "fartownik & nhlx")
+
+            expect(osuApi.searchBeatmapsets).toHaveBeenCalledWith("Artist Title Extra fartownik & nhlx", "osu")
+            expect(result.beatmap?.id).toBe(222)
+        })
+
+        it("retries without mapper when the mapper-scoped search finds no match, and accepts a non-mapper fallback", async () => {
+            vi.mocked(osuApi.searchBeatmapsets)
+                .mockResolvedValueOnce({ error: false, data: { beatmapsets: [] } })
+                .mockResolvedValueOnce({
+                    error: false,
+                    data: { beatmapsets: [makeSearchSet({ creator: "RenamedMapper", beatmaps: [embeddedBeatmap(333, "Hard")] })] }
+                })
+
+            const result = await searchBeatmap(1, MATCHING_MAP, "osu", "OldMapperName")
+
+            expect(osuApi.searchBeatmapsets).toHaveBeenNthCalledWith(1, "Artist Title Hard OldMapperName", "osu")
+            expect(osuApi.searchBeatmapsets).toHaveBeenNthCalledWith(2, "Artist Title Hard", "osu")
+            expect(result.beatmap?.id).toBe(333)
+        })
+
+        it("filters multi-mode beatmapsets by mode and prefers native mode over converts", async () => {
+            // first set only has an osu!std convert, second set has a native taiko diff
+            vi.mocked(osuApi.searchBeatmapsets).mockResolvedValue({
+                error: false,
+                data: {
+                    beatmapsets: [makeSearchSet({ beatmaps: [embeddedBeatmap(111, "Hard", "osu"), embeddedBeatmap(112, "Hard", "mania")] }), makeSearchSet({ beatmaps: [embeddedBeatmap(222, "Hard", "taiko")] })]
+                }
+            })
+
+            const nativeResult = await searchBeatmap(1, MATCHING_MAP, "taiko")
+            expect(nativeResult.beatmap?.id).toBe(222)
+
+            // when no native taiko diff exists, falls back to the osu!std convert (ignoring mania)
+            vi.mocked(osuApi.searchBeatmapsets).mockResolvedValueOnce({
+                error: false,
+                data: {
+                    beatmapsets: [makeSearchSet({ beatmaps: [embeddedBeatmap(112, "Hard", "mania"), embeddedBeatmap(111, "Hard", "osu")] })]
+                }
+            })
+
+            const convertResult = await searchBeatmap(1, MATCHING_MAP, "taiko")
+            expect(convertResult.beatmap?.id).toBe(111)
+        })
     })
 })

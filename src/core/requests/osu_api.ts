@@ -174,8 +174,24 @@ const BeatmapScoresSchema = z.object({
     scores: z.array(RawScoreSchema)
 })
 
+const BeatmapsetSearchItemSchema = BeatmapsetSchema.extend({
+    beatmaps: z.array(EmbeddedBeatmapSchema)
+})
+
+const BeatmapsetSearchResponseSchema = z.object({
+    beatmapsets: z.array(BeatmapsetSearchItemSchema)
+})
+
 /** gamemodes as expected/received from the osu api */
 export type Gamemode = "osu" | "taiko" | "fruits" | "mania"
+
+// for some reason /beatmapsets/search parses m as an int instead of string like the other endpoints, so we must map the ruleset to its id
+const MODE_INT: Record<Gamemode, string> = {
+    osu: "0",
+    taiko: "1",
+    fruits: "2",
+    mania: "3"
+}
 
 // inferred types from zod schemas
 export type User = z.infer<typeof UserSchema>
@@ -183,6 +199,7 @@ export type UserStatistics = z.infer<typeof UserStatisticsSchema>
 export type BeatmapExtended = z.infer<typeof BeatmapExtendedSchema>
 export type BeatmapOwner = z.infer<typeof BeatmapOwnerSchema>
 export type Beatmapset = z.infer<typeof BeatmapsetSchema>
+export type BeatmapsetSearchItem = z.infer<typeof BeatmapsetSearchItemSchema>
 export type Mod = z.infer<typeof ModSchema>
 
 /** minimal embedded beatmap data in user score responses */
@@ -359,4 +376,23 @@ export async function getBeatmapScores(beatmapId: number, mode?: Gamemode) {
     const result = await doRequest(BeatmapScoresSchema, `/beatmaps/${beatmapId}/scores`, params)
     if (result.error) return result
     return { error: false as const, data: { scores: result.data.scores.map(normalizeScore) } }
+}
+
+/**
+ * @description search beatmapsets across osu!
+ * @param query search query string
+ * @param mode game mode filter
+ */
+export async function searchBeatmapsets(query: string, mode: Gamemode) {
+    const params: Record<string, string> = {
+        q: query,
+        m: MODE_INT[mode],
+        s: "any", // search through all beatmap statuses (pending, wip, graveyard etc)
+        nsfw: "true" // include explicit beatmaps
+    }
+
+    // not standard? include converts as well
+    if (mode !== "osu") params.c = "converts"
+
+    return doRequest(BeatmapsetSearchResponseSchema, "/beatmapsets/search", params)
 }
